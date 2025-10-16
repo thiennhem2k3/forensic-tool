@@ -22,13 +22,51 @@ class ExtractionWorker(QThread):
 
     def run(self):
         try:
-            # Tạo cấu trúc thư mục
-            root_dir = Path(self.input_path).parent / self.case_id
+            # BƯỚC 1: Kiểm tra input trước khi tạo bất kỳ thư mục nào
+            self.progress.emit(5, "Validating input...")
+
+            input_path = Path(self.input_path)
+
+            # Kiểm tra file/folder có tồn tại không
+            if not input_path.exists():
+                self.finished.emit(False, "Error: Selected path does not exist")
+                return
+
+            # Kiểm tra nếu là file
+            if self.mode == "file":
+                if input_path.is_file():
+                    file_size = input_path.stat().st_size
+                    if file_size == 0:
+                        self.finished.emit(False, "Error: Selected file is empty (0 bytes)")
+                        return
+                else:
+                    self.finished.emit(False, "Error: Selected path is not a valid file")
+                    return
+
+            # Kiểm tra nếu là folder
+            elif self.mode == "folder":
+                if not input_path.is_dir():
+                    self.finished.emit(False, "Error: Selected path is not a valid folder")
+                    return
+
+                # Đếm số file trong folder (recursive)
+                all_files = list(input_path.rglob('*'))
+                all_files = [f for f in all_files if f.is_file()]
+
+                if len(all_files) == 0:
+                    self.finished.emit(False, "Error: Selected folder is empty (no files found)")
+                    return
+
+                self.progress.emit(10, f"Found {len(all_files)} files in folder")
+
+            # BƯỚC 2: Input hợp lệ, bắt đầu tạo cấu trúc thư mục
+            self.progress.emit(15, "Creating directory structure...")
+
+            root_dir = input_path.parent / self.case_id
             raw_dir = root_dir / "RAW"
             work_dir = root_dir / "WORK"
 
             # Tạo các thư mục
-            self.progress.emit(5, "Creating directory structure...")
             work_dir.mkdir(parents=True, exist_ok=True)
             (work_dir / "logs").mkdir(exist_ok=True)
             (work_dir / "xml").mkdir(exist_ok=True)
@@ -37,11 +75,11 @@ class ExtractionWorker(QThread):
             (work_dir / "others").mkdir(exist_ok=True)
 
             # Copy input vào RAW
-            self.progress.emit(10, "Copying input to RAW directory...")
+            self.progress.emit(20, "Copying input to RAW directory...")
             raw_dir.mkdir(parents=True, exist_ok=True)
 
             if self.mode == "file":
-                shutil.copy2(self.input_path, raw_dir / Path(self.input_path).name)
+                shutil.copy2(self.input_path, raw_dir / input_path.name)
             else:
                 shutil.copytree(self.input_path, raw_dir, dirs_exist_ok=True)
 
@@ -52,6 +90,8 @@ class ExtractionWorker(QThread):
                 log.write("=" * 61 + "\n")
                 log.write(f"CASE ID: {self.case_id}\n")
                 log.write(f"GENERATED (UTC): {datetime.utcnow().strftime('%Y-%m-%d %H:%M:%S')}Z\n")
+                log.write(f"INPUT PATH: {self.input_path}\n")
+                log.write(f"INPUT MODE: {self.mode.upper()}\n")
                 log.write("=" * 61 + "\n\n")
 
                 # Lấy danh sách tất cả files trong RAW
@@ -61,7 +101,7 @@ class ExtractionWorker(QThread):
 
                 if total_files == 0:
                     self.progress.emit(100, "No files found to process")
-                    self.finished.emit(False, "No files found in the selected input")
+                    self.finished.emit(False, "No files found in RAW directory after copy")
                     return
 
                 self.progress.emit(15, f"Found {total_files} files to process...")

@@ -14,6 +14,7 @@ Rectangle {
     property string selectMode: ""
     property bool isProcessing: false
     property bool isCompleted: false
+    property bool isFailed: false
     property string resultMessage: ""
 
     Rectangle {
@@ -148,7 +149,7 @@ Rectangle {
                     placeholderText: "e.g., CASE_2025_Android01"
                     text: "CASE_2025_Android01"
                     font.pixelSize: 13
-                    enabled: !isProcessing && !isCompleted
+                    enabled: !isProcessing && !isCompleted && !isFailed
 
                     background: Rectangle {
                         color: caseIdInput.enabled ? "#ffffff" : "#f5f5f5"
@@ -167,12 +168,12 @@ Rectangle {
             anchors.topMargin: 20
             anchors.horizontalCenter: parent.horizontalCenter
             width: parent.width - 80
-            height: 200
+            height: 220
             color: "#ffffff"
             radius: 10
             border.color: "#e0e0e0"
             border.width: 2
-            visible: isProcessing || isCompleted
+            visible: isProcessing || isCompleted || isFailed
 
             Column {
                 anchors.fill: parent
@@ -180,10 +181,12 @@ Rectangle {
                 spacing: 15
 
                 Text {
-                    text: isCompleted ? "✅ Completed" : "⚙️ Processing..."
+                    text: isCompleted ? "✅ Completed"
+                        : isFailed ? "❌ Failed or Cancelled"
+                        : "⚙️ Processing..."
                     font.pixelSize: 16
                     font.bold: true
-                    color: isCompleted ? "#4CAF50" : "#1976D2"
+                    color: isCompleted ? "#4CAF50" : isFailed ? "#F44336" : "#1976D2"
                 }
 
                 ProgressBar {
@@ -201,7 +204,7 @@ Rectangle {
                         Rectangle {
                             width: progressBar.visualPosition * parent.width
                             height: parent.height
-                            color: isCompleted ? "#4CAF50" : "#1976D2"
+                            color: isCompleted ? "#4CAF50" : isFailed ? "#F44336" : "#1976D2"
                             radius: 5
                         }
                     }
@@ -220,7 +223,7 @@ Rectangle {
                 ScrollView {
                     width: parent.width - 40
                     height: 80
-                    visible: isCompleted
+                    visible: isCompleted || isFailed
 
                     TextArea {
                         text: resultMessage
@@ -251,7 +254,7 @@ Rectangle {
             radius: 10
             border.color: "#FFB74D"
             border.width: 2
-            visible: !isProcessing && !isCompleted
+            visible: !isProcessing && !isCompleted && !isFailed
 
             Column {
                 anchors.fill: parent
@@ -333,19 +336,20 @@ Rectangle {
                 onClicked: backClicked()
             }
 
-            // Start/Cancel Button
+            // Start/Cancel/Done Button
             Button {
                 id: startButton
-                text: isProcessing ? "Cancel" : (isCompleted ? "Done ✓" : "Start Extraction")
+                text: isProcessing ? "Cancel" : (isCompleted ? "Done ✓" : isFailed ? "Close ✗" : "Start Extraction")
                 width: 200
                 height: 50
-                enabled: caseIdInput.text.trim() !== "" || isProcessing || isCompleted
+                enabled: (caseIdInput.text.trim() !== "" && !isProcessing && !isCompleted && !isFailed) || isProcessing || isCompleted || isFailed
 
                 background: Rectangle {
                     color: {
                         if (!startButton.enabled) return "#BDBDBD"
                         if (isProcessing) return startButton.hovered ? "#D32F2F" : "#F44336"
                         if (isCompleted) return startButton.hovered ? "#388E3C" : "#4CAF50"
+                        if (isFailed) return startButton.hovered ? "#B71C1C" : "#F44336"
                         return startButton.hovered ? "#1565C0" : "#1976D2"
                     }
                     radius: 8
@@ -353,6 +357,7 @@ Rectangle {
                         if (!startButton.enabled) return "#9E9E9E"
                         if (isProcessing) return "#C62828"
                         if (isCompleted) return "#2E7D32"
+                        if (isFailed) return "#B71C1C"
                         return "#0D47A1"
                     }
                     border.width: 2
@@ -372,6 +377,12 @@ Rectangle {
                         backend.cancelExtraction()
                     } else if (isCompleted) {
                         nextClicked()
+                    } else if (isFailed) {
+                        isFailed = false
+                        resultMessage = ""
+                        progressBar.value = 0
+                        progressText.text = "Ready to start..."
+                        // Reset for re-run
                     } else {
                         startExtraction()
                     }
@@ -391,13 +402,16 @@ Rectangle {
 
         function onExtractionFinished(success, message) {
             isProcessing = false
-            isCompleted = true
             resultMessage = message
 
             if (success) {
+                isCompleted = true
+                isFailed = false
                 progressBar.value = 1.0
                 progressText.text = "Extraction completed successfully!"
             } else {
+                isCompleted = false
+                isFailed = true
                 progressText.text = "Extraction failed or cancelled."
             }
         }
@@ -411,6 +425,7 @@ Rectangle {
 
         isProcessing = true
         isCompleted = false
+        isFailed = false
         progressBar.value = 0
         progressText.text = "Initializing extraction..."
         resultMessage = ""
